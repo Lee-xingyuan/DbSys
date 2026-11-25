@@ -45,7 +45,8 @@ interface ScreeningMapper {
         limit 1 
         for update
     """)
-    // FIXME(文档不一致) 手册 2.1 要求锁查询标注 @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     fun selectOrderIdByScreeningIdForUpdate(
         @Param("screeningId") screeningId: Long
     ):Long?
