@@ -6,5 +6,7 @@ data class MovieDetailResponse(
     val synopsis: String,
     val genre: String,
     val durationMinutes: Int,
-    val posterUrl: String?
+    val posterUrl: String?,
+    val averageRating: String?=null,
+    val reviewCount: Long=0
 )

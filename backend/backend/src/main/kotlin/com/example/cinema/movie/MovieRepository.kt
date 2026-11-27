@@ -3,14 +3,19 @@ package com.example.cinema.movie
 import org.springframework.stereotype.Repository
 
 @Repository
-class MovieRepository(val mapper: MovieMapper) {
+class MovieRepository(private val mapper: MovieMapper) {
+    fun findListedMovieById(movieId: Long
+    ): MovieDetailResponse? =
+        mapper.selectListedMovieById(movieId)
 
-    fun findListedById(movieId : Long): MovieDetailResponse? =
-        mapper.findListedById(movieId)
+    fun listListedMovies(
+        keyword: String?,
+        pageSize: Int,
+        offset: Long
+    ): List<MovieDetailResponse> =
+        mapper.selectListedMoviePage(keyword, pageSize, offset)
 
-    fun searchListed(keyword:String? , pageSize:Int, offset:Long) : List<MovieDetailResponse> =
-        mapper.searchListed(keyword, pageSize, offset)
+    fun countListedMovies(keyword: String?
+    ): Long = mapper.countListedMovies(keyword)
 
-    fun countListed(keyword: String?) :Long =
-        mapper.countListed(keyword)
 }
