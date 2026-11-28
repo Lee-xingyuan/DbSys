@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.cinema.admin.AdminQueryMapper">
+
+    <sql id="orderFrom">
+        from ticket_order as o join screening  as s
+        on s.screening_id=o.screening_id
+        join hall h
+        on h.hall_id=s.hall_id
+    </sql>
+
+    <sql id="orderFilter">
+        <where>
+        o.created_at &gt; = #{createdAtFromInclusive} and o.created_at &lt;  #{createdAtToExclusive}
+        <if test="cinemaId != null">
+            and h.cinema_id = #{cinemaId}
+        </if>
+        <if test="orderStatus != null">
+            and o.order_status = #{orderStatus}
+        </if>
+        </where>
+    </sql>
+
+    <select id="selectOrderPageForAdmin" resultType="com.example.cinema.order.OrderRow">
+        select o.*
+        <include refid="orderFrom"/>
+        <include refid="orderFilter"/>
+        order by o.created_at desc , o.order_id desc
+        limit #{pageRequest.pageSize}
+        offset #{pageRequest.offset}
+    </select>
+
+    <select id="countOrdersForAdmin" resultType="long">
+        select count(*)
+        <include refid="orderFrom"/>
+        <include refid="orderFilter"/>
+    </select>
+
+    <sql id="auditFilter">
+        <where>
+            occurred_at &gt; = #{occurredAtFromInclusive} and occurred_at &lt; #{occurredAtToExclusive}
+
+            <if test="actorUserId != null">
+                and actor_user_id=#{actorUserId}
+            </if>
+
+            <if test="actionType != null">
+                and action_type=#{actionType}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectAuditLogPage" resultType="com.example.cinema.audit.AuditRow">
+        select *
+        from audit_log
+        <include refid="auditFilter"/>
+        order by occurred_at desc,audit_log_id desc
+        limit #{pageRequest.pageSize}
+        offset #{pageRequest.offset}
+    </select>
+    <select id="countAuditLogs" resultType="long">SELECT COUNT(*) FROM audit_log <include refid="auditFilter"/></select>
+
+</mapper>
