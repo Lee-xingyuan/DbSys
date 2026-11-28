@@ -11,7 +11,7 @@
 
     <sql id="orderFilter">
         <where>
-        o.created_at &gt; = #{createdAtFromInclusive} and o.created_at &lt;  #{createdAtToExclusive}
+        o.created_at &gt;= #{createdAtFromInclusive} and o.created_at &lt; #{createdAtToExclusive}
         <if test="cinemaId != null">
             and h.cinema_id = #{cinemaId}
         </if>
@@ -38,7 +38,7 @@
 
     <sql id="auditFilter">
         <where>
-            occurred_at &gt; = #{occurredAtFromInclusive} and occurred_at &lt; #{occurredAtToExclusive}
+            occurred_at &gt;= #{occurredAtFromInclusive} and occurred_at &lt; #{occurredAtToExclusive}
 
             <if test="actorUserId != null">
                 and actor_user_id=#{actorUserId}
