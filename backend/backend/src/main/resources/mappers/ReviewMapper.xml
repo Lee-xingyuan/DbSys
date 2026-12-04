@@ -1,16 +1,91 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-
 <mapper namespace="com.example.cinema.review.ReviewMapper">
     <select id="selectQualifyingOrderId" resultType="long">
         select o.order_id
-        from ticket_order as o join screening as s
-        on o.screening_id = s.screening_id
-        where o.user_id = #{userId} and s.movie_id =#{movieId}
-            and order_status='PAID' and o.end_time_snapshot &lt;= #{currentTime}
+        from ticket_order as o join screening s
+        on s.screening_id = o.screening_id
+        where o.user_id = #{userId} and s.movie_id = #{movieId} and o.order_status = 'PAID' and o.end_time_snapshot &lt;= #{currentTime}
         order by o.order_id
         limit 1
     </select>
 
+    <select id="selectReviewById" resultType="com.example.cinema.review.ReviewRow">
+        select *
+        from movie_review
+        where review_id = #{reviewId}
+    </select>
 
+    <select id="selectReviewByIdForUpdate" resultType="com.example.cinema.review.ReviewRow"
+            useCache="false" flushCache="true">
+        select *
+        from movie_review
+        where review_id = #{reviewId}
+        for update
+    </select>
+
+    <select id="selectReviewViewById" resultType="com.example.cinema.review.ReviewRow">
+        select r.*, u.username as author_name
+        from movie_review r join app_user u
+        on u.user_id = r.user_id
+        where r.review_id = #{reviewId}
+    </select>
+
+    <select id="selectReviewViewByUserIdAndMovieId" resultType="com.example.cinema.review.ReviewRow">
+        select r.*, u.username as author_name
+        from movie_review r join app_user u
+        on u.user_id = r.user_id
+        where r.user_id = #{userId} and r.movie_id = #{movieId}
+    </select>
+
+    <insert id="insertReview" useGeneratedKeys="true" keyProperty="reviewId" keyColumn="review_id">
+        insert into movie_review (user_id, movie_id, qualifying_order_id, rating, body, published_at, updated_at, visibility_status)
+        values (#{userId}, #{movieId}, #{qualifyingOrderId}, #{rating}, #{body}, #{publishedAt}, #{updatedAt}, 'PUBLIC')
+    </insert>
+
+    <update id="updateOwnReview">
+        update movie_review
+        set rating = #{rating}, body = #{body}, qualifying_order_id = #{qualifyingOrderId}, updated_at = #{updatedAt}
+        where review_id = #{reviewId} and user_id = #{userId}
+    </update>
+
+    <update id="updateReviewVisibility">
+        update movie_review
+        set visibility_status = #{visibilityStatus}, updated_at = #{updatedAt}
+        where review_id = #{reviewId}
+    </update>
+
+    <sql id="filter">
+        <where>
+            <if test="movieId != null">
+                r.movie_id=#{movieId}
+            </if>
+
+            <if test="visibilityStatus != null">
+                and r.visibility_status=#{visibilityStatus}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectReviewPage" resultType="com.example.cinema.review.ReviewRow">
+        select r.*,u.username author_name
+        from movie_review r join app_user u
+        on u.user_id=r.user_id
+        <include refid="filter"/>
+        order by r.published_at desc,r.review_id desc
+        limit #{pageRequest.pageSize}
+        offset #{pageRequest.offset}
+    </select>
+
+    <select id="countReviews" resultType="long">
+        select count(*)
+        from movie_review r
+        <include refid="filter"/>
+    </select>
+
+    <select id="selectPublicRatingSummaryByMovieId" resultType="com.example.cinema.review.RatingRow">
+        select avg(rating) average_rating, count(*) review_count
+        from movie_review
+        where movie_id = #{movieId} and visibility_status = 'PUBLIC'
+    </select>
 </mapper>

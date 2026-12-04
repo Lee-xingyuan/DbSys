@@ -1,6 +1,6 @@
 package com.example.cinema.movie
 
-data class MovieDetailResponse(
+data class MovieDetailResponse @JvmOverloads constructor(
     val movieId: Long,
     val title: String,
     val synopsis: String,
