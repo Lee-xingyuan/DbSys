@@ -36,7 +36,7 @@ export async function write(path,method="POST",payload) {
   const csrf = await get("/auth/csrf");
   const headers = {[csrf.headerName]:csrf.token};
   let body;
-  if (payload instanceof URLSearchParams) body=payload;
+  if (payload instanceof URLSearchParams || payload instanceof FormData) body=payload;
   else if (payload !== undefined) {
     headers["Content-Type"]="application/json";
     body=JSON.stringify(payload);

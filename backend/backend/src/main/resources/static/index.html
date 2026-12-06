@@ -3,18 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#182c28">
+  <meta name="theme-color" content="#fcfcfb">
   <title>映厅 · 电影订票</title>
   <link rel="stylesheet" href="/css/cinema.css">
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-  <header><div class="bar">
-    <a class="brand" href="#movies"><span aria-hidden="true">◩</span> 映厅</a>
-    <nav id="nav" aria-label="主导航"></nav>
-  </div></header>
-  <aside id="notice" role="status" aria-live="polite"></aside>
-  <main id="main" tabindex="-1"><p>正在加载影片…</p></main>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="bar">
+      <a class="brand" href="#movies">映厅</a>
+      <nav class="site-nav" id="nav" aria-label="主导航"></nav>
+    </div>
+  </header>
+  <aside class="notice-area"><p id="notice" role="status"></p></aside>
+  <main id="main" tabindex="-1" aria-busy="true">
+    <p class="initial-loading" role="status">正在加载影片…</p>
+  </main>
   <noscript>请启用 JavaScript 浏览影片及办理订票。</noscript>
 </body>
 </html>

@@ -10,6 +10,10 @@ server:
 spring:
   application:
     name: cinema-backend
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: jdbc:mysql://localhost:3306/cinema_design_demo?connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true
     username: ${DB_USERNAME}
@@ -23,3 +27,5 @@ mybatis:
     map-underscore-to-camel-case: true
     local-cache-scope: STATEMENT
     cache-enabled: false
+cinema:
+  poster-directory: ${POSTER_DIRECTORY:./data/posters}

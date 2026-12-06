@@ -33,8 +33,25 @@ function movieEditor(m={}) {
     field("title","片名",m.title,{maxLength:120}),field("genre","类型",m.genre,{maxLength:40}),
     number("durationMinutes","片长（分钟）",m.durationMinutes,{max:32767}),
     field("synopsis","剧情简介",m.synopsis,{type:"textarea",maxLength:10000}),
-    field("posterUrl","海报地址",m.posterUrl || "",{optional:true,maxLength:500,placeholder:"/images/… 或 https://…"})
-  ],"保存影片",v=>save(m.movieId ? "movies/"+m.movieId : "movies",{...v,durationMinutes:+v.durationMinutes,posterUrl:v.posterUrl || null},m.movieId ? "PUT" : "POST"));
+    field("posterUrl","海报地址",m.posterUrl || "",{optional:true,maxLength:500,placeholder:"/images/… 或 https://…"}),
+    field("posterFile","选择本地海报（JPG / PNG，最多 5 MB，优先于地址）","",{
+      type:"file",optional:true,accept:".jpg,.jpeg,.png,image/jpeg,image/png"
+    })
+  ],"保存影片",async ({posterFile,...fields})=>{
+    const path=m.movieId ? "movies/"+m.movieId : "movies";
+    const method=m.movieId ? "PUT" : "POST";
+    const movie={...fields,durationMinutes:+fields.durationMinutes,posterUrl:fields.posterUrl || null};
+    if (!posterFile?.name) {
+      await save(path,movie,method);
+      return;
+    }
+    if (!posterFile.size || posterFile.size>5*1024*1024) throw new Error("请选择大于 0、且不超过 5 MB 的海报。");
+
+    const upload=new FormData();
+    upload.set("movie",new Blob([JSON.stringify({...movie,posterUrl:null})],{type:"application/json"}));
+    upload.set("poster",posterFile);
+    await save(path,upload,method);
+  });
 }
 async function movies(view,q) {
   const result=await get(api+"movies",{page:q.page || 1});
@@ -154,10 +171,16 @@ async function reports(view,q) {
 export async function admin(view,q,tab="movies") {
   const pages={movies,cinemas,halls,layout,screenings,"screening-edit":screeningEditor,orders,reviews,reports,audit};
   if (!Object.hasOwn(pages,tab)) throw new Error("后台页面不存在。");
-  view.append(el("h1",sections[tab] || ({halls:"影厅管理",layout:"座位布局","screening-edit":"维护排片"})[tab]),box("tabs",Object.entries(sections).map(([k,v])=>{
-    const a=link(v,"admin/"+k);
-    if (k===tab) a.setAttribute("aria-current","page");
-    return a;
-  })));
-  await pages[tab](view,q);
+  const parent = ({halls:"cinemas",layout:"cinemas","screening-edit":"screenings"})[tab] || tab;
+  const menu = el("nav",Object.entries(sections).map(([key,label])=>{
+    const item = link(label,"admin/"+key);
+    if (key===parent) item.setAttribute("aria-current","page");
+    return item;
+  }));
+  menu.className = "admin-menu";
+  menu.setAttribute("aria-label","后台导航");
+  const title = sections[tab] || ({halls:"影厅管理",layout:"座位布局","screening-edit":"维护排片"})[tab];
+  const content = box("admin-content",el("h1",title));
+  view.append(box("admin-layout",box("admin-sidebar",el("strong","管理后台"),menu),content));
+  await pages[tab](content,q);
 }

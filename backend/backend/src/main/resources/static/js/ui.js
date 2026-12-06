@@ -17,10 +17,20 @@ export function box(cls,...children) {
   node.className = cls;
   return node;
 }
-export function link(label, hash) {
+export function link(label, hash, className = "") {
   const a = el("a", label);
   a.href = "#" + hash;
+  a.className = className;
   return a;
+}
+export function backLink(label, hash) {
+  return link("← " + label, hash, "back-link");
+}
+export function badge(state) {
+  const label = el("span", states[state] || state || "—");
+  label.className = "badge";
+  label.dataset.status = state;
+  return label;
 }
 export function notice(message = "") {
   document.querySelector("#notice").textContent = message;
@@ -51,15 +61,18 @@ export function handle(error) {
     login();
   }
 }
-export function button(label,action) {
+export function button(label,action,className = "") {
   const node = el("button",label);
   node.type = "button";
+  node.className = className;
   node.onclick = () => run(node,action);
   return node;
 }
 async function run(node,action) {
-  const scope = node.closest("section,nav");
+  const scope = node.closest(".page,.site-nav");
   if (node.disabled || scope?.inert) return;
+  const hash = location.hash;
+  const previousFocus = document.activeElement;
   if (scope) scope.inert = true;
   node.disabled = true;
   const label = node.textContent;
@@ -70,6 +83,9 @@ async function run(node,action) {
     if (scope) scope.inert = false;
     node.disabled = false;
     node.textContent = label;
+    if (location.hash === hash && previousFocus?.isConnected && document.activeElement === document.body) {
+      previousFocus.focus({preventScroll:true});
+    }
   }
 }
 // spec 的 options 是 [值, 显示名] 数组；其余约束使用 HTML 原生属性。
@@ -82,7 +98,7 @@ export function form(specs,label,submit,cls = "") {
     if (field.tagName === "INPUT") field.type = type;
     for (const [val,caption] of options || []) field.add(new Option(caption,val));
     Object.assign(field,{name, required:!optional},attrs);
-    field.value = value;
+    if (type !== "file") field.value = value;
     f.append(el("label",title,field));
   }
   const send = el("button",label);
@@ -105,10 +121,22 @@ export function pager(result,key="page") {
   return nav;
 }
 export function table(headings, rows) {
-  if (!rows.length) return el("p","暂无记录");
-  const t = el("table",el("thead",el("tr",headings.map(h=>el("th",h)))));
+  if (!rows.length) return emptyState("暂无记录");
+  const headers = headings.map(heading => {
+    const cell = el("th", heading);
+    cell.scope = "col";
+    return cell;
+  });
+  const t = el("table",el("thead",el("tr",headers)));
   t.append(el("tbody",rows.map(row=>el("tr",row.map(value=>el("td",value ?? "—"))))));
-  return box("scroll",t);
+  const frame = box("scroll table-frame",t);
+  frame.tabIndex = 0;
+  frame.setAttribute("role", "region");
+  frame.setAttribute("aria-label", headings.filter(Boolean).join("、"));
+  return frame;
+}
+export function emptyState(message) {
+  return box("empty-state", el("p", message));
 }
 const beijingDay = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"});
 export function day(value=Date.now()) { return beijingDay.format(new Date(value)); }
@@ -123,15 +151,30 @@ export function serverClock(serverTime) {
   const base = Date.parse(serverTime), tick = performance.now();
   return () => base + performance.now() - tick;
 }
-export function poster(movie) {
-  const frame = box("poster",el("span",movie.title));
+export function poster(movie, wide = false) {
+  const frame = box(wide ? "poster poster-wide" : "poster",el("span",movie.title));
   if (!movie.posterUrl) return frame;
   try {
     const imageUrl = new URL(movie.posterUrl,location.origin);
     if (!["http:","https:"].includes(imageUrl.protocol)) return frame;
     const img = el("img");
-    img.alt = movie.title+" 海报";
-    img.onload = () => frame.replaceChildren(img);
+    img.alt = wide ? "" : movie.title+" 海报";
+    img.decoding = "async";
+    img.loading = wide ? "lazy" : "eager";
+    img.onload = () => {
+      frame.classList.toggle("poster-contain", img.naturalWidth < img.naturalHeight);
+      frame.classList.add("poster-loaded");
+      if (wide) frame.replaceChildren(img);
+      else {
+        // 详情保留原图的比例和访问入口。
+        const original = el("a", img);
+        original.href = imageUrl.href;
+        original.target = "_blank";
+        original.rel = "noopener";
+        frame.replaceChildren(original);
+      }
+    };
+    frame.append(img);
     img.src = imageUrl.href;
   } catch { /* 保留片名占位图 */ }
   return frame;

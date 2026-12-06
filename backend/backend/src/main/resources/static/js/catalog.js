@@ -1,19 +1,20 @@
 import {get,all,write} from "./api.js";
-import {el,box,button,link,form,fold,pager,table,poster,prose,states,session,day,period,time,url,go,refresh,notice} from "./ui.js";
+import {el,box,button,link,backLink,badge,emptyState,form,fold,pager,table,poster,prose,states,session,day,period,time,url,go,refresh,notice} from "./ui.js";
 
 export async function movies(view,q) {
   const result=await get("/movies",{keyword:q.keyword,page:q.page || 1,pageSize:12});
-  view.append(el("h1","正在上映"),form([
-    {name:"keyword",title:"片名",value:q.keyword,optional:true,maxLength:120,placeholder:"搜索影片"}
-  ],"搜索",values=>go("movies",values),"filters"));
-  const cards=box("grid");
-  for (const m of result.items) {
-    const card=link("",url("movie/"+m.movieId,{keyword:q.keyword,listPage:q.page}));
-    card.className="card";
-    card.append(poster(m),el("h3",m.title),el("p",m.genre+" · "+m.durationMinutes+" 分钟"));
+  const search = form([
+    {name:"keyword",title:"电影名称",type:"search",value:q.keyword,optional:true,maxLength:120,placeholder:"输入电影名称"}
+  ],"搜索",values=>go("movies",values),"catalog-search");
+  search.setAttribute("role","search");
+  view.append(box("page-heading catalog-heading",el("h1","正在上映"),search));
+  const cards=box("film-grid");
+  for (const film of result.items) {
+    const card=link("",url("movie/"+film.movieId,{keyword:q.keyword,listPage:q.page}),"film-card");
+    card.append(poster(film,true),el("h2",film.title),el("p",film.genre+" · "+film.durationMinutes+" 分钟"));
     cards.append(card);
   }
-  view.append(result.items.length ? cards : el("p","没有找到影片，试试其他片名。"),pager(result));
+  view.append(result.items.length ? cards : emptyState("没有找到影片，试试其他片名。"),pager(result));
 }
 function reviewForm(movieId,review) {
   return form([
@@ -32,8 +33,9 @@ export async function movie(view,q,id) {
   const rating=m.averageRating == null
     ? (m.reviewCount == null ? "评分暂不可用" : "暂无评分")
     : m.averageRating+" / 5 · "+m.reviewCount+" 条公开评价";
-  view.append(link("返回影片列表",url("movies",{keyword:q.keyword,page:q.listPage})),box("feature",poster(m),
-    box("",el("h1",m.title),el("p",m.genre+" · "+m.durationMinutes+" 分钟"),el("p",rating),prose(m.synopsis))));
+  view.append(backLink("返回影片列表",url("movies",{keyword:q.keyword,page:q.listPage})),box("feature",poster(m),
+    box("feature-copy",el("h1",m.title),box("film-meta",el("span",m.genre+" · "+m.durationMinutes+" 分钟"),
+      el("span",rating)),prose(m.synopsis))));
 
   const user=session.user;
   const [cinemas,shows,reviews,own]=await Promise.allSettled([
@@ -42,8 +44,6 @@ export async function movie(view,q,id) {
     get("/movies/"+id+"/reviews",{page:q.reviews || 1,pageSize:10}),
     user ? get("/reviews/me",{movieId:id}) : null
   ]);
-  if (!view.isConnected) return;
-
   const filters=[{name:"date",title:"放映日期（北京时间）",type:"date",value:date}];
   view.append(el("h2","选择场次"));
   if (cinemas.status==="fulfilled") filters.push({
@@ -55,10 +55,12 @@ export async function movie(view,q,id) {
   if (shows.status==="fulfilled") {
     const rows=shows.value.items.map(s=>{
       const selection=url("seats/"+s.screeningId,{...q,movieId:id,date});
-      return [period(s.startsAt,s.endsAt),s.cinemaName+" · "+s.hallName,s.cinemaAddress,"¥"+s.ticketPrice,states[s.salesStatus],s.salesStatus==="SELLING" ? link("选座",selection) : "—"];
+      const salesStatus = s.saleStatus ?? s.salesStatus;
+      return [period(s.startsAt,s.endsAt),s.cinemaName+" · "+s.hallName,s.cinemaAddress,"¥"+s.ticketPrice,
+        badge(salesStatus),salesStatus==="SELLING" ? link("选座",selection,"linkbutton button-small") : "—"];
     });
-    view.append(rows.length ? table(["放映时间","影院 / 影厅","地址","票价","状态",""],rows) : el("p","当前条件下暂无排片。"),pager(shows.value));
-  } else view.append(el("p","场次暂不可用。"));
+    view.append(rows.length ? table(["放映时间","影院 / 影厅","地址","票价","状态","操作"],rows) : emptyState("当前条件下暂无排片。"),pager(shows.value));
+  } else view.append(emptyState("场次暂不可用。"));
 
   view.append(el("h2","观众评价"));
   if (reviews.status==="fulfilled") {

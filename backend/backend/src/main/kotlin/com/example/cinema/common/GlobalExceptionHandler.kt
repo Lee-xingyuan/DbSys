@@ -10,6 +10,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
@@ -33,6 +34,10 @@ class GlobalExceptionHandler {
     fun malformed(ex: Exception,req: HttpServletRequest):
             ResponseEntity<ApiError> =
         ResponseEntity.badRequest().body(ApiError("INVALID_REQUEST","请求格式或者参数类型不正确",id(req)))
+
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun uploadTooLarge(ex: MaxUploadSizeExceededException, req: HttpServletRequest): ResponseEntity<ApiError> =
+        ResponseEntity.status(ex.statusCode).body(ApiError("POSTER_TOO_LARGE", "海报文件不能超过 5 MB", id(req)))
 
     @ExceptionHandler(Exception::class)
     fun unexpected(ex:Exception,req: HttpServletRequest):
