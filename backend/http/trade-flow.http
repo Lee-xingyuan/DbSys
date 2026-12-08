@@ -1,0 +1,135 @@
+# 选用「local」私有环境，启动 CinemaBackendApplication 后从第 01 条逐条运行。
+# 在本文件同目录的 http-client.private.env.json 里设置顾客账号和原始密码：
+# {"local":{"customerUsername":"你的顾客用户名","customerPassword":"你的密码"}}
+# 场次须已开放售票，并且距开场超过 30 分钟。第 05 条返回座位图后再填 screeningSeatId。
+@baseUrl = http://localhost:8080
+@screeningId = 0
+@screeningSeatId = 0
+
+### 01 检查后端并开始一笔新交易
+# 重试同一次下单或支付时，直接重跑第 06 或 07 条，继续使用原请求键。
+GET {{baseUrl}}/api/health
+Accept: application/json
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "UP", "请先启动后端");
+    ["tradeCsrfToken", "tradeScreeningId", "tradeRevision", "tradeOrderId", "tradeOrderKey", "tradePaymentKey"]
+        .forEach(name => client.global.clear(name));
+%}
+
+### 02 登录前获取 CSRF 令牌
+# @no-log
+GET {{baseUrl}}/api/auth/csrf
+Accept: application/json
+
+> {%
+    client.assert(response.status === 200 && response.body.headerName === "X-CSRF-TOKEN", "获取登录令牌失败");
+    client.assert(typeof response.body.token === "string" && response.body.token.length > 0, "响应没有令牌");
+    client.global.set("tradeCsrfToken", response.body.token);
+%}
+
+### 03 用顾客账号登录
+# @no-log
+< {%
+    const username = request.environment.get("customerUsername");
+    const password = request.environment.get("customerPassword");
+    if (!username || !password) {
+        throw new Error("请选中 local 环境，并填写 customerUsername 和 customerPassword");
+    }
+    request.variables.set("tradeLoginUser", encodeURIComponent(username));
+    request.variables.set("tradeLoginPassword", encodeURIComponent(password));
+%}
+POST {{baseUrl}}/api/auth/login
+X-CSRF-TOKEN: {{tradeCsrfToken}}
+Content-Type: application/x-www-form-urlencoded
+
+username={{tradeLoginUser}}&password={{tradeLoginPassword}}
+
+> {%
+    client.assert(response.status === 204, "登录失败，预期 HTTP 204");
+    client.global.clear("tradeCsrfToken");
+%}
+
+### 04 登录后获取新 CSRF 令牌
+# @no-log
+GET {{baseUrl}}/api/auth/csrf
+Accept: application/json
+
+> {%
+    client.assert(response.status === 200 && response.body.headerName === "X-CSRF-TOKEN", "获取交易令牌失败");
+    client.assert(typeof response.body.token === "string" && response.body.token.length > 0, "响应没有令牌");
+    client.global.set("tradeCsrfToken", response.body.token);
+%}
+
+### 05 查看座位图并保存场次修订号
+# 先填写顶部的 screeningId。收到响应后，从 seats 找到 AVAILABLE 的座位并填写 screeningSeatId。
+GET {{baseUrl}}/api/screenings/{{screeningId}}/seats
+Accept: application/json
+
+> {%
+    client.global.clear("tradeRevision");
+    client.global.clear("tradeScreeningId");
+    client.assert(response.status === 200, "读取座位图失败，请核对场次编号");
+    client.assert(Number.isSafeInteger(response.body.screeningId) && Number.isInteger(response.body.revision),
+        "座位图缺少场次编号或修订号");
+    client.global.set("tradeScreeningId", String(response.body.screeningId));
+    client.global.set("tradeRevision", String(response.body.revision));
+%}
+
+### 06 下单并保存订单编号
+< {%
+    const requestKey = client.global.get("tradeOrderKey") || $random.uuid;
+    client.global.set("tradeOrderKey", requestKey);
+    request.variables.set("tradeOrderKey", requestKey);
+    client.global.clear("tradeOrderId");
+%}
+POST {{baseUrl}}/api/orders
+X-CSRF-TOKEN: {{tradeCsrfToken}}
+Content-Type: application/json
+
+{
+  "screeningId": {{tradeScreeningId}},
+  "revision": {{tradeRevision}},
+  "screeningSeatIds": [{{screeningSeatId}}],
+  "requestKey": "{{tradeOrderKey}}"
+}
+
+> {%
+    client.assert(response.status === 200 && Number.isSafeInteger(response.body.orderId), "下单失败");
+    client.global.set("tradeOrderId", String(response.body.orderId));
+%}
+
+### 07 模拟支付成功
+< {%
+    const requestKey = client.global.get("tradePaymentKey") || $random.uuid;
+    client.global.set("tradePaymentKey", requestKey);
+    request.variables.set("tradePaymentKey", requestKey);
+%}
+POST {{baseUrl}}/api/orders/{{tradeOrderId}}/payments
+X-CSRF-TOKEN: {{tradeCsrfToken}}
+Content-Type: application/json
+
+{
+  "requestKey": "{{tradePaymentKey}}",
+  "simulationResult": "SUCCESS"
+}
+
+> {%
+    client.assert(response.status === 200 && response.body.order?.status === "PAID", "支付后订单应为 PAID");
+%}
+
+### 08 整单退款
+POST {{baseUrl}}/api/orders/{{tradeOrderId}}/refund
+X-CSRF-TOKEN: {{tradeCsrfToken}}
+
+> {%
+    client.assert(response.status === 200 && response.body.orderStatus === "REFUNDED", "退款响应应包含 REFUNDED 状态");
+%}
+
+### 09 查订单确认退款结果
+GET {{baseUrl}}/api/orders/{{tradeOrderId}}
+Accept: application/json
+
+> {%
+    client.assert(response.status === 200 && response.body.status === "REFUNDED", "订单详情应为 REFUNDED");
+%}

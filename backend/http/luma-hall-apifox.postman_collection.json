@@ -1,0 +1,1573 @@
+{
+  "info": {
+    "name": "Luma Hall 本地接口联调",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "导入 Apifox 项目设置 → 导入数据 → Postman。选择本地环境，确认默认服务前置 URL 为 http://localhost:8080，或使用实际运行地址。\n\n沿用现有环境的 baseUrl。在环境本地值填写 customerUsername、customerPassword，以及一个可售的 screeningId。已有场次直接从认证进入顾客购票。需要准备场次时填写 adminUsername、adminPassword 并将 loginRole 设为 ADMIN。切回顾客时将 loginRole 设为 CUSTOMER。\n\n按目录说明逐条运行导入的接口用例。登录前后各取一次 CSRF，所有请求保持同一个主机。令牌、订单和座位相关变量由请求脚本按需写入当前环境。\n\n退款场次需距开场超过 30 分钟。测试失败支付时设置 paymentSimulationResult 为 FAILURE，继续付款前改回 SUCCESS。单笔订单或支付超时直接重发对应请求，保持原请求键。"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string",
+      "description": "后端本地地址。导入时也可设置为所选 Apifox 环境的默认服务前置 URL。"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 健康检查与认证",
+      "description": "已有账号时，依次发送「获取 CSRF 令牌」「登录」「查询当前用户」「获取 CSRF 令牌」。使用同一 Apifox 环境与主机，让客户端保留 JSESSIONID。",
+      "item": [
+        {
+          "name": "健康检查",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"后端状态为 UP\", function () {",
+                  "    pm.expect(pm.response.json().status === \"UP\").to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "查询上架影片",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"影片分页字段存在\", function () {",
+                  "    pm.expect(Array.isArray(data.items) && Number.isSafeInteger(data.total)).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies?page=1&pageSize=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "获取 CSRF 令牌",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"csrfToken\", \"\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.headerName).to.equal(\"X-CSRF-TOKEN\");",
+                  "  pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
+                  "  pm.environment.set(\"csrfToken\", data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/csrf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "csrf"
+              ]
+            },
+            "description": "登录前取一次，登录成功后再运行同一用例。令牌保存至当前环境的 csrfToken 本地值。"
+          },
+          "response": []
+        },
+        {
+          "name": "注册顾客（可选）",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "const username = String(pm.environment.get(\"customerUsername\") || \"\");",
+                  "const password = String(pm.environment.get(\"customerPassword\") || \"\");",
+                  "if (!/^[A-Za-z0-9_]{3,32}$/.test(username) || password.length < 12 || password.length > 64) {",
+                  "  throw new Error(\"请设置合法的 customerUsername 和 12–64 位的 customerPassword 本地值。\");",
+                  "}",
+                  "pm.variables.set(\"registerUsernameJson\", JSON.stringify(username));",
+                  "pm.variables.set(\"registerPasswordJson\", JSON.stringify(password));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test(\"注册角色为顾客\", function () {",
+                  "    pm.expect(pm.response.json().role === \"CUSTOMER\").to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": {{registerUsernameJson}},\n  \"password\": {{registerPasswordJson}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "使用尚未注册的顾客账号。注册成功后仍需执行「登录」。"
+          },
+          "response": [
+            {
+              "name": "注册成功",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/auth/register"
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"userId\": 1,\n  \"username\": \"example_customer\",\n  \"role\": \"CUSTOMER\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "登录",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "const role = String(pm.environment.get(\"loginRole\") || \"CUSTOMER\").toUpperCase();",
+                  "if (![\"CUSTOMER\", \"ADMIN\"].includes(role)) {",
+                  "  throw new Error(\"loginRole 应为 CUSTOMER 或 ADMIN。\");",
+                  "}",
+                  "const prefix = role === \"ADMIN\" ? \"admin\" : \"customer\";",
+                  "const username = pm.environment.get(prefix + \"Username\");",
+                  "const password = pm.environment.get(prefix + \"Password\");",
+                  "if (!username || !password) {",
+                  "  throw new Error(\"请设置 \" + prefix + \"Username 和 \" + prefix + \"Password 的本地值。\");",
+                  "}",
+                  "pm.variables.set(\"loginUsername\", String(username));",
+                  "pm.variables.set(\"loginPassword\", String(password));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "});",
+                  "if (pm.response.code === 204) {",
+                  "  pm.environment.set(\"csrfToken\", \"\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{loginUsername}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{loginPassword}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "默认用顾客账号。需要管理员时先退出，再将 loginRole 设为 ADMIN，填本地管理员账号，重新取令牌并登录。成功为 204，响应体为空。"
+          },
+          "response": [
+            {
+              "name": "登录成功（无响应体）",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/auth/login"
+              },
+              "status": "No Content",
+              "code": 204,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        },
+        {
+          "name": "查询当前用户",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  const role = String(pm.environment.get(\"loginRole\") || \"CUSTOMER\").toUpperCase();",
+                  "  const prefix = role === \"ADMIN\" ? \"admin\" : \"customer\";",
+                  "  const username = String(pm.environment.get(prefix + \"Username\") || \"\").toLowerCase();",
+                  "  pm.test(\"当前用户与所选账号一致\", function () {",
+                  "    pm.expect(data.role).to.equal(role);",
+                  "    if (username) pm.expect(data.username).to.equal(username);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "确认身份正确后，再发送一次「获取 CSRF 令牌」供后续写操作使用。"
+          },
+          "response": []
+        },
+        {
+          "name": "退出登录",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "});",
+                  "if (pm.response.code === 204) {",
+                  "  pm.environment.set(\"csrfToken\", \"\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "退出后切换 loginRole，重新取令牌再登录。"
+          },
+          "response": [
+            {
+              "name": "退出成功（无响应体）",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/auth/logout"
+              },
+              "status": "No Content",
+              "code": 204,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 管理员准备场次",
+      "description": "可售场次已存在时跳过本组。需要新场次时，以 ADMIN 登录并刷新令牌后按顺序发送。完成后退出管理员，改以 CUSTOMER 登录并刷新令牌。",
+      "item": [
+        {
+          "name": "创建测试影院",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(Number.isSafeInteger(data.cinemaId) && data.cinemaId > 0, \"cinemaId 应为正整数\").to.equal(true);",
+                  "  pm.environment.set(\"cinemaId\", String(data.cinemaId));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cinemaName\": \"Apifox 测试影院\",\n  \"address\": \"测试路 1 号\",\n  \"contactPhone\": \"010-12345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/cinemas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "cinemas"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "创建测试影厅",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"cinemaId\") || \"\"))) {",
+                  "  throw new Error(\"请先创建影院或填写 cinemaId。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(Number.isSafeInteger(data.hallId) && data.hallId > 0, \"hallId 应为正整数\").to.equal(true);",
+                  "  pm.environment.set(\"hallId\", String(data.hallId));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hallName\": \"Apifox 测试 1 厅\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/cinemas/:cinemaId/halls",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "cinemas",
+                ":cinemaId",
+                "halls"
+              ],
+              "variable": [
+                {
+                  "key": "cinemaId",
+                  "value": "{{cinemaId}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "设置影厅座位",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"hallId\") || \"\"))) {",
+                  "  throw new Error(\"请先创建新影厅并核对 hallId。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"返回四个座位\", function () {",
+                  "    pm.expect(Array.isArray(pm.response.json()) && pm.response.json().length === 4).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"seats\": [\n    {\"rowNumber\": 1, \"seatNumber\": 1, \"active\": true},\n    {\"rowNumber\": 1, \"seatNumber\": 2, \"active\": true},\n    {\"rowNumber\": 1, \"seatNumber\": 3, \"active\": true},\n    {\"rowNumber\": 1, \"seatNumber\": 4, \"active\": true}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/halls/:hallId/seats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "halls",
+                ":hallId",
+                "seats"
+              ],
+              "variable": [
+                {
+                  "key": "hallId",
+                  "value": "{{hallId}}"
+                }
+              ]
+            },
+            "description": "此操作替换目标影厅布局，请使用前一步新建的测试影厅。"
+          },
+          "response": []
+        },
+        {
+          "name": "创建测试影片",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(Number.isSafeInteger(data.movieId) && data.movieId > 0, \"movieId 应为正整数\").to.equal(true);",
+                  "  pm.environment.set(\"movieId\", String(data.movieId));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Apifox 测试影片\",\n  \"synopsis\": \"用于接口联调的测试影片。\",\n  \"genre\": \"剧情\",\n  \"durationMinutes\": 90,\n  \"posterUrl\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/movies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "movies"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "上架影片",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"movieId\") || \"\"))) {",
+                  "  throw new Error(\"请先创建影片或填写 movieId。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"影片已上架\", function () {",
+                  "    pm.expect(pm.response.json().listingStatus === \"LISTED\").to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/movies/:movieId/listing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "movies",
+                ":movieId",
+                "listing"
+              ],
+              "variable": [
+                {
+                  "key": "movieId",
+                  "value": "{{movieId}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "创建可售场次",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"movieId\") || \"\"))) {",
+                  "  throw new Error(\"请先创建并上架影片。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"hallId\") || \"\"))) {",
+                  "  throw new Error(\"请先创建影厅并设置座位。\");",
+                  "}",
+                  "const tomorrowInBeijing = new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString().slice(0, 10);",
+                  "const startsAt = pm.environment.get(\"screeningStartsAt\") || (tomorrowInBeijing + \"T19:00:00+08:00\");",
+                  "if (!(Date.parse(startsAt) > Date.now() + 30 * 60 * 1000)) {",
+                  "  throw new Error(\"screeningStartsAt 应为距现在超过 30 分钟的带时区时间。\");",
+                  "}",
+                  "pm.variables.set(\"apifoxScreeningStartsAt\", startsAt);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(Number.isSafeInteger(data.screeningId) && data.screeningId > 0, \"screeningId 应为正整数\").to.equal(true);",
+                  "  pm.environment.set(\"screeningId\", String(data.screeningId));",
+                  "  pm.expect(data.saleStatus).to.equal(\"SELLING\");",
+                  "  pm.environment.set(\"screeningDate\", data.startsAt.slice(0, 10));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": {{movieId}},\n  \"hallId\": {{hallId}},\n  \"startsAt\": \"{{apifoxScreeningStartsAt}}\",\n  \"ticketPrice\": 45.00\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/screenings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "screenings"
+              ]
+            },
+            "description": "默认北京时间次日 19:00。可用 screeningStartsAt 指定无排片冲突的时段，示例格式 yyyy-MM-ddTHH:mm:ss+08:00。"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 顾客购票与退款",
+      "description": "填 screeningId 后，依次运行「查询座位并准备新订单」「创建订单」「模拟支付」「查询订单详情」「整单退款」「查询订单详情」。退款要求场次距开场超过 30 分钟。",
+      "item": [
+        {
+          "name": "按日期查询影片场次",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"movieId\") || \"\"))) {",
+                  "  throw new Error(\"请填写 movieId。\");",
+                  "}",
+                  "if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(pm.environment.get(\"screeningDate\") || \"\"))) {",
+                  "  throw new Error(\"请设置 screeningDate，格式为 yyyy-MM-dd。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"场次分页返回 items\", function () {",
+                  "    pm.expect(Array.isArray(pm.response.json().items)).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/:movieId/screenings?date={{screeningDate}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                ":movieId",
+                "screenings"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "{{screeningDate}}"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "movieId",
+                  "value": "{{movieId}}"
+                }
+              ]
+            },
+            "description": "从 items 选择 saleStatus 为 SELLING 的记录，将 screeningId 填到环境本地值。已知场次编号时可跳过。"
+          },
+          "response": []
+        },
+        {
+          "name": "查询座位并准备新订单",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"screeningId\") || \"\"))) {",
+                  "  throw new Error(\"请填写可售场次的 screeningId。\");",
+                  "}",
+                  "for (const name of [\"tradeDraftScreeningId\", \"revision\", \"screeningSeatId\", \"orderRequestKey\"]) {",
+                  "  pm.environment.set(name, \"\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(String(data.screeningId)).to.equal(String(pm.environment.get(\"screeningId\")));",
+                  "  pm.expect(Number.isSafeInteger(data.revision) && data.revision >= 0).to.equal(true);",
+                  "  const seat = data.seats.find(item => item.inventoryStatus === \"AVAILABLE\");",
+                  "  pm.expect(seat, \"没有可售座位，请更换场次\").to.exist;",
+                  "  pm.expect(Number.isSafeInteger(seat.screeningSeatId) && seat.screeningSeatId > 0).to.equal(true);",
+                  "  const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;",
+                  "  const uuid = typeof pm.variables.replaceInAsync === \"function\"",
+                  "    ? await pm.variables.replaceInAsync(\"{{$string.uuid}}\")",
+                  "    : pm.variables.replaceIn(\"{{$guid}}\");",
+                  "  if (!uuidPattern.test(uuid)) {",
+                  "    throw new Error(\"未能生成 UUID，请检查客户端的动态变量支持。\");",
+                  "  }",
+                  "  pm.environment.set(\"tradeDraftScreeningId\", String(data.screeningId));",
+                  "  pm.environment.set(\"revision\", String(data.revision));",
+                  "  pm.environment.set(\"screeningSeatId\", String(seat.screeningSeatId));",
+                  "  pm.environment.set(\"orderRequestKey\", uuid);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/screenings/:screeningId/seats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "screenings",
+                ":screeningId",
+                "seats"
+              ],
+              "variable": [
+                {
+                  "key": "screeningId",
+                  "value": "{{screeningId}}"
+                }
+              ]
+            },
+            "description": "自动选择第一张可售座位并生成新的下单 UUID。超时重发同一笔订单时，直接重发「创建订单」，不要重新运行此步骤。"
+          },
+          "response": []
+        },
+        {
+          "name": "创建订单",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "const requestKey = String(pm.environment.get(\"orderRequestKey\") || \"\");",
+                  "const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;",
+                  "if (!uuidPattern.test(requestKey) ||",
+                  "    !/^(0|[1-9]\\d*)$/.test(String(pm.environment.get(\"revision\") ?? \"\")) ||",
+                  "    !/^[1-9]\\d*$/.test(String(pm.environment.get(\"screeningSeatId\") || \"\")) ||",
+                  "    String(pm.environment.get(\"screeningId\")) !== pm.environment.get(\"tradeDraftScreeningId\")) {",
+                  "  throw new Error(\"请先为当前场次运行「查询座位并准备新订单」。\");",
+                  "}",
+                  "if (pm.environment.get(\"tradeSubmittedOrderKey\") !== requestKey) {",
+                  "  pm.environment.set(\"orderId\", \"\");",
+                  "  pm.environment.set(\"refundId\", \"\");",
+                  "  pm.environment.set(\"tradeSubmittedOrderKey\", requestKey);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(Number.isSafeInteger(data.orderId) && data.orderId > 0, \"orderId 应为正整数\").to.equal(true);",
+                  "  pm.environment.set(\"orderId\", String(data.orderId));",
+                  "  pm.test(\"订单属于本场次且含指定座位\", function () {",
+                  "    pm.expect(String(data.screeningId)).to.equal(String(pm.environment.get(\"screeningId\")));",
+                  "    pm.expect(data.items.some(item => String(item.screeningSeatId) === String(pm.environment.get(\"screeningSeatId\")))).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"screeningId\": {{screeningId}},\n  \"revision\": {{revision}},\n  \"screeningSeatIds\": [{{screeningSeatId}}],\n  \"requestKey\": \"{{orderRequestKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "新订单的 status 应为 PENDING，响应中的 orderId 会写入环境。原样重发时字段保持不变，返回同一个 orderId 及其当前状态。"
+          },
+          "response": []
+        },
+        {
+          "name": "模拟支付",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"orderId\") || \"\"))) {",
+                  "  throw new Error(\"请先下单，或将 orderId 设置为要检查的本人订单。\");",
+                  "}",
+                  "const orderId = String(pm.environment.get(\"orderId\"));",
+                  "const result = String(pm.environment.get(\"paymentSimulationResult\") || \"SUCCESS\").toUpperCase();",
+                  "if (![\"SUCCESS\", \"FAILURE\"].includes(result)) {",
+                  "  throw new Error(\"paymentSimulationResult 应为 SUCCESS 或 FAILURE。\");",
+                  "}",
+                  "if (pm.environment.get(\"tradePaymentOrderId\") !== orderId) {",
+                  "  pm.environment.set(\"paymentSuccessKey\", \"\");",
+                  "  pm.environment.set(\"paymentFailureKey\", \"\");",
+                  "  pm.environment.set(\"tradePaymentOrderId\", orderId);",
+                  "}",
+                  "const name = result === \"SUCCESS\" ? \"paymentSuccessKey\" : \"paymentFailureKey\";",
+                  "let requestKey = pm.environment.get(name);",
+                  "const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;",
+                  "if (!uuidPattern.test(String(requestKey || \"\"))) {",
+                  "  const uuid = typeof pm.variables.replaceInAsync === \"function\"",
+                  "    ? await pm.variables.replaceInAsync(\"{{$string.uuid}}\")",
+                  "    : pm.variables.replaceIn(\"{{$guid}}\");",
+                  "  if (!uuidPattern.test(uuid)) {",
+                  "    throw new Error(\"未能生成 UUID，请检查客户端的动态变量支持。\");",
+                  "  }",
+                  "  requestKey = uuid;",
+                  "  pm.environment.set(name, requestKey);",
+                  "}",
+                  "pm.variables.set(\"apifoxPaymentKey\", requestKey);",
+                  "pm.variables.set(\"apifoxPaymentResult\", result);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  const result = String(pm.environment.get(\"paymentSimulationResult\") || \"SUCCESS\").toUpperCase();",
+                  "  pm.test(\"支付结果和订单编号正确\", function () {",
+                  "    pm.expect(String(data.order.orderId)).to.equal(String(pm.environment.get(\"orderId\")));",
+                  "    pm.expect(data.payment && data.payment.paymentResult).to.equal(result);",
+                  "    if (result === \"SUCCESS\") pm.expect([\"PAID\", \"REFUNDED\"]).to.include(data.order.status);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestKey\": \"{{apifoxPaymentKey}}\",\n  \"simulationResult\": \"{{apifoxPaymentResult}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/:orderId/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                ":orderId",
+                "payments"
+              ],
+              "variable": [
+                {
+                  "key": "orderId",
+                  "value": "{{orderId}}"
+                }
+              ]
+            },
+            "description": "默认模拟成功，首次成功后订单应为 PAID。先将 paymentSimulationResult 设为 FAILURE 可测失败，首次失败后订单仍为 PENDING。改回 SUCCESS 即可继续，同订单的同一结果重发会复用支付键。"
+          },
+          "response": []
+        },
+        {
+          "name": "查询订单详情",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"orderId\") || \"\"))) {",
+                  "  throw new Error(\"请先下单，或将 orderId 设置为要检查的本人订单。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"订单编号一致且有订单状态\", function () {",
+                  "    pm.expect(String(data.orderId)).to.equal(String(pm.environment.get(\"orderId\")));",
+                  "    pm.expect([\"PENDING\", \"PAID\", \"REFUNDED\", \"CANCELLED\", \"EXPIRED\"]).to.include(data.status);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/:orderId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                ":orderId"
+              ],
+              "variable": [
+                {
+                  "key": "orderId",
+                  "value": "{{orderId}}"
+                }
+              ]
+            },
+            "description": "支付后检查 PAID，退款后检查 REFUNDED。可重复发送。"
+          },
+          "response": []
+        },
+        {
+          "name": "整单退款",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"orderId\") || \"\"))) {",
+                  "  throw new Error(\"请先下单，或将 orderId 设置为要检查的本人订单。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"该订单已整单退款\", function () {",
+                  "    pm.expect(String(data.orderId)).to.equal(String(pm.environment.get(\"orderId\")));",
+                  "    pm.expect(data.orderStatus).to.equal(\"REFUNDED\");",
+                  "    pm.expect(Number.isSafeInteger(data.refundId) && data.refundId > 0).to.equal(true);",
+                  "  });",
+                  "  if (data.orderStatus === \"REFUNDED\" && String(data.orderId) === String(pm.environment.get(\"orderId\")) && Number.isSafeInteger(data.refundId) && data.refundId > 0) {",
+                  "    pm.environment.set(\"refundId\", String(data.refundId));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/:orderId/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                ":orderId",
+                "refund"
+              ],
+              "variable": [
+                {
+                  "key": "orderId",
+                  "value": "{{orderId}}"
+                }
+              ]
+            },
+            "description": "直接发送，Body 留空。场次须距开场超过 30 分钟。重复发送预期仍返回原退款编号。"
+          },
+          "response": []
+        },
+        {
+          "name": "取消待支付订单（可选）",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"csrfToken\")) {",
+                  "  throw new Error(\"请先发送「获取 CSRF 令牌」，登录后需再发送一次。\");",
+                  "}",
+                  "if (!/^[1-9]\\d*$/.test(String(pm.environment.get(\"orderId\") || \"\"))) {",
+                  "  throw new Error(\"请先下单，或将 orderId 设置为要检查的本人订单。\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"订单已关闭\", function () {",
+                  "    pm.expect([\"CANCELLED\", \"EXPIRED\"].includes(pm.response.json().status)).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/:orderId/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                ":orderId",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "orderId",
+                  "value": "{{orderId}}"
+                }
+              ]
+            },
+            "description": "用于另一笔尚未支付的订单，截止前取消应返回 CANCELLED。"
+          },
+          "response": []
+        },
+        {
+          "name": "查询我的订单",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"订单分页返回 items\", function () {",
+                  "    pm.expect(Array.isArray(pm.response.json().items)).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders?page=1&pageSize=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
