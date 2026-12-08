@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.cinema.report.ReportMapper">
+
+    <sql id="events">
+        with events as (
+        select p.order_id, date(p.attempted_at) business_date,1 attempts,
+        if(p.payment_result='SUCCESS',1,0) successes,
+        if(p.payment_result='SUCCESS',p.attempt_amount,0) paid,0 refunded
+        from payment_attempt p
+        where p.attempted_at &gt;= #{eventTimeFromInclusive} and p.attempted_at &lt; #{eventTimeToExclusive}
+        union all
+        select r.order_id,date(r.refunded_at),0,0,0,r.refund_amount
+        from refund_record r
+        where r.refunded_at &gt;= #{eventTimeFromInclusive} and r.refunded_at &lt; #{eventTimeToExclusive}
+        )
+    </sql>
+
+    <sql id="eventJoins">
+        from events e join ticket_order o
+        on o.order_id=e.order_id
+        join screening s
+        on s.screening_id=o.screening_id
+        join hall h
+        on h.hall_id=s.hall_id
+    </sql>
+
+    <select id="selectFinanceDailyStatistics" resultType="com.example.cinema.report.FinanceRow">
+        <include refid="events"/>
+        select e.business_date, sum(e.attempts) attempts,sum(e.successes) successes,
+        sum(case when e.successes=1
+            then (select count(*)
+            from order_item oi
+            where oi.order_id=e.order_id)
+            else 0 end
+        ) sold_tickets,
+        sum(e.paid) paid,sum(e.refunded) refunded
+        <include refid="eventJoins"/>
+        where h.cinema_id=#{cinemaId}
+        group by e.business_date
+        order by e.business_date
+    </select>
+
+    <select id="selectMovieRevenueRankingPage" resultType="com.example.cinema.report.RankingRow">
+        <include refid="events"/>
+        select s.movie_id,m.title,sum(e.paid) paid,sum(e.refunded) refunded
+        <include refid="eventJoins"/>
+        join movie m
+        on m.movie_id=s.movie_id
+        where h.cinema_id=#{cinemaId}
+        group by s.movie_id,m.title
+        order by sum(e.paid-e.refunded) desc,s.movie_id
+        limit #{pageRequest.pageSize}
+        offset #{pageRequest.offset}
+    </select>
+
+    <select id="countMoviesWithFinancialEvents" resultType="long">
+        <include refid="events"/>
+        select count(distinct s.movie_id)
+        <include refid="eventJoins"/>
+        where h.cinema_id=#{cinemaId}
+    </select>
+
+    <sql id="occupancyFilter">
+        where h.cinema_id=#{cinemaId} and s.screening_status='SCHEDULED'
+            and s.starts_at &gt;= #{startsAtFromInclusive} and s.starts_at &lt; #{startsAtToExclusive}
+    </sql>
+
+    <sql id="occupancyRows">
+        select s.screening_id,
+        count(case when ss.inventory_status &lt;&gt; 'DISABLED' then 1 end) capacity,
+        count(case when ss.inventory_status='SOLD' and o.order_status='PAID' then 1 end) sold
+        from screening s
+        join hall h ON h.hall_id=s.hall_id
+        left join screening_seat ss
+        on ss.screening_id=s.screening_id
+        left join ticket_order o
+        on o.order_id=ss.current_order_id
+        <include refid="occupancyFilter"/>
+        group by s.screening_id
+    </sql>
+
+    <select id="selectScreeningOccupancyPage" resultType="com.example.cinema.report.OccupancyRow">
+        <include refid="occupancyRows"/>
+        order by s.screening_id
+        limit #{pageRequest.pageSize}
+        offset #{pageRequest.offset}
+    </select>
+
+    <select id="countScreeningsForOccupancy" resultType="long">
+        select count(*)
+        from screening s
+        join hall h
+        on h.hall_id=s.hall_id
+        <include refid="occupancyFilter"/>
+    </select>
+
+    <select id="selectScreeningOccupancyTotals" resultType="com.example.cinema.report.OccupancyRow">
+        select 0 screening_id,
+        <!-- coalesce 取第一个非 NULL 值；sum 在无匹配场次时返回 null，这里兜底为 0。 -->
+            coalesce(sum(t.capacity),0) capacity,
+            coalesce(sum(t.sold),0) sold
+        from (<include refid="occupancyRows"/>) t
+    </select>
+</mapper>
