@@ -3,6 +3,7 @@ package com.example.cinema.review
 import com.example.cinema.auth.CinemaPrincipal
 import com.example.cinema.common.*
 import jakarta.servlet.http.HttpServletRequest
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
@@ -66,6 +67,15 @@ class ReviewController(private val reviewService: ReviewService) {
         visibilityRequest,
         getRequestId(httpRequest)
     )
+
+    @DeleteMapping("/api/admin/reviews/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun deleteReview(
+        @AuthenticationPrincipal principal: CinemaPrincipal,
+        @PathVariable(name = "id") reviewId: Long,
+        @RequestBody deletion: ReviewDeletionInput,
+        httpRequest: HttpServletRequest
+    ) = reviewService.deleteReview(requireAdminUserId(principal), reviewId, deletion.reason, getRequestId(httpRequest))
 
 
 }

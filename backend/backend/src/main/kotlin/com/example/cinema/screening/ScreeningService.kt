@@ -55,20 +55,23 @@ class ScreeningService(
     fun listScreenings(
         movieId:Long?,
         cinemaId:Long?,
-        screeningDate:LocalDate,
+        screeningDate:LocalDate?,
         includeCancelled:Boolean,
-        pageRequest: PageRequest
+        pageRequest: PageRequest,
+        includeEnded: Boolean
     ):PageResponse<ScreeningResponse>{
         val currentTime = getCurrentBusinessTime(clock)
-        val startsAtFromInclusive = screeningDate.atStartOfDay()
-        val startsAtToExclusive = screeningDate.plusDays(1).atStartOfDay()
+        val startsAtFromInclusive = screeningDate?.atStartOfDay()
+        val startsAtToExclusive = screeningDate?.plusDays(1)?.atStartOfDay()
+        val endsAfter = if (includeEnded) null else currentTime
 
         return PageResponse(
             items = mapper.selectScreeningPage(movieId,
                 cinemaId,
                 startsAtFromInclusive ,
                 startsAtToExclusive ,
-                    includeCancelled ,
+                includeCancelled,
+                endsAfter,
                 pageRequest
             ).map{toScreeningResponse(it,currentTime)},
 
@@ -79,7 +82,8 @@ class ScreeningService(
                 cinemaId,
                 startsAtFromInclusive,
                 startsAtToExclusive,
-                includeCancelled
+                includeCancelled,
+                endsAfter
             )
         )
     }

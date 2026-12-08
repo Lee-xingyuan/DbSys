@@ -46,14 +46,18 @@ function navigation(page) {
   ];
   if (session.user) {
     if (session.user.role==="ADMIN") links.push(navLink("管理后台","admin/movies",group==="admin"));
-    links.push(button(session.user.username+" · 退出",async()=>{
+    const username = el("span",session.user.username);
+    username.className = "nav-username";
+    username.title = session.user.username;
+    const logout = button("退出",async()=>{
       await write("/auth/logout");
       session.user=null;
       sessionStorage.removeItem("cinema.return");
       go("movies");
       await get("/auth/csrf");
       notice("已退出");
-    },"nav-account"));
+    },"nav-account nav-logout");
+    links.push(box("nav-session",username,logout));
   } else {
     links.push(button("登录",login,"nav-account"));
     if (group==="login") links.at(-1).setAttribute("aria-current","page");
@@ -87,7 +91,6 @@ async function render() {
     return;
   }
   const pageChanged = path !== displayedPath;
-  const rememberedFocus = focusedField;
   navigation(page);
   const view=el("section");
   view.className = "page";
@@ -116,19 +119,26 @@ async function render() {
   }
 
   if (!currentRequest()) return;
+  if (!pageChanged && outgoing?.querySelector("form[data-filter-pending]")) {
+    main.removeAttribute("aria-busy");
+    return;
+  }
+  const activeField = document.activeElement;
+  const rememberedFocus = main.contains(activeField) ? focusedField : null;
+  const selection = activeField?.selectionStart == null ? null : [activeField.selectionStart,activeField.selectionEnd];
   if (pageChanged) view.classList.add("page-enter");
   main.replaceChildren(view);
   main.removeAttribute("aria-busy");
   displayedPath = path;
   view.dispatchEvent(new Event("page-ready"));
-  const heading = view.querySelector("h1");
-  document.title = heading ? heading.textContent+" · 映厅" : "映厅 · 电影订票";
   if (pageChanged) {
     window.scrollTo(0,0);
     main.focus({preventScroll:true});
   } else if (rememberedFocus && document.activeElement === document.body) {
     const form = view.querySelectorAll("form")[rememberedFocus.form];
-    form?.elements[rememberedFocus.index]?.focus({preventScroll:true});
+    const field = form?.elements[rememberedFocus.index];
+    field?.focus({preventScroll:true});
+    if (selection && field?.selectionStart != null) field.setSelectionRange(...selection);
   }
 }
 async function start() {

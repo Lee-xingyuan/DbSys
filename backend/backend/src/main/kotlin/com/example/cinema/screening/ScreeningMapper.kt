@@ -116,18 +116,20 @@ interface ScreeningMapper {
     fun selectScreeningPage(
         @Param("movieId") movieId: Long?,
         @Param("cinemaId") cinemaId: Long?,
-        @Param("startsAtFromInclusive") startsAtFromInclusive: LocalDateTime,
-        @Param("startsAtToExclusive")  startsAtToExclusive: LocalDateTime,
+        @Param("startsAtFromInclusive") startsAtFromInclusive: LocalDateTime?,
+        @Param("startsAtToExclusive")  startsAtToExclusive: LocalDateTime?,
         @Param("includeCancelled") includeCancelled:Boolean,
+        @Param("endsAfter") endsAfter: LocalDateTime?,
         @Param("pageRequest") pageRequest: PageRequest
     ):List<ScreeningViewRow>
 
     fun countScreenings(
         @Param("movieId") movieId: Long?,
         @Param("cinemaId") cinemaId: Long?,
-        @Param("startsAtFromInclusive") startsAtFromInclusive: LocalDateTime,
-        @Param("startsAtToExclusive") startsAtToExclusive: LocalDateTime,
+        @Param("startsAtFromInclusive") startsAtFromInclusive: LocalDateTime?,
+        @Param("startsAtToExclusive") startsAtToExclusive: LocalDateTime?,
         @Param("includeCancelled") includeCancelled:Boolean,
+        @Param("endsAfter") endsAfter: LocalDateTime?
     ):Long
 
     fun selectScreeningViewById(

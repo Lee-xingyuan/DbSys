@@ -25,6 +25,8 @@ interface ReviewMapper{
 
     fun updateOwnReview(reviewRow: ReviewRow): Int
 
+    fun deleteReviewById(@Param("reviewId") reviewId: Long): Int
+
     fun updateReviewVisibility(
         @Param("reviewId") reviewId: Long,
         @Param("visibilityStatus") visibilityStatus: String,

@@ -97,7 +97,7 @@
 
     <select id="selectScreeningOccupancyTotals" resultType="com.example.cinema.report.OccupancyRow">
         select 0 screening_id,
-            //coalesce 是 SQL 的取第一个非 NULL 值"函数，这里是给 sum 的 null 结果兜底成 0。
+        <!-- coalesce 取第一个非 NULL 值；sum 在无匹配场次时返回 null，这里兜底为 0。 -->
             coalesce(sum(t.capacity),0) capacity,
             coalesce(sum(t.sold),0) sold
         from (<include refid="occupancyRows"/>) t

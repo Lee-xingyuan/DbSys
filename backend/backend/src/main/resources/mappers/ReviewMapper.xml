@@ -24,6 +24,10 @@
         for update
     </select>
 
+    <delete id="deleteReviewById">
+        delete from movie_review where review_id = #{reviewId}
+    </delete>
+
     <select id="selectReviewViewById" resultType="com.example.cinema.review.ReviewRow">
         select r.*, u.username as author_name
         from movie_review r join app_user u

@@ -12,10 +12,13 @@
 
     <sql id="filter">
         <where>
-            s.starts_at &gt;= #{startsAtFromInclusive} and s.starts_at &lt; #{startsAtToExclusive}
+            <if test="startsAtFromInclusive != null and startsAtToExclusive != null">
+                and s.starts_at &gt;= #{startsAtFromInclusive} and s.starts_at &lt; #{startsAtToExclusive}
+            </if>
             <if test="movieId != null">     and s.movie_id = #{movieId}  </if>
             <if test="cinemaId!= null">     and h.cinema_Id = #{cinemaId} </if>
             <if test="!includeCancelled">   and s.screening_status = 'SCHEDULED' </if>
+            <if test="endsAfter != null"> and s.ends_at &gt; #{endsAfter} </if>
         </where>
     </sql>
 

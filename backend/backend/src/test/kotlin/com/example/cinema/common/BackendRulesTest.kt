@@ -118,6 +118,7 @@ class BackendRulesTest {
                 "movieId" to null,
                 "visibilityStatus" to "PUBLIC"
             ),
+            "ReviewMapper.deleteReviewById" to mapOf<String, Any?>("reviewId" to 1L),
             "AdminQueryMapper.selectOrderPageForAdmin" to mapOf<String, Any?>(
                 "cinemaId" to 1L,
                 "orderStatus" to "PAID",
@@ -188,6 +189,32 @@ class BackendRulesTest {
                 assertTrue(queryParameters.containsKey(rootName) || boundSql.hasAdditionalParameter(parameterMapping.property),
                     "参数没有绑定：$statementName / ${parameterMapping.property}")
             }
+        }
+        val screeningFilters = mapOf(
+            "movieId" to 12L, "cinemaId" to 3L,
+            "startsAtFromInclusive" to null, "startsAtToExclusive" to null,
+            "includeCancelled" to true, "endsAfter" to null, "pageRequest" to PageRequest(page = 2)
+        )
+        for (statement in listOf("selectScreeningPage", "countScreenings")) {
+            val mapperStatement = myBatisConfiguration.getMappedStatement("${ScreeningMapper::class.java.name}.$statement")
+            val unrestricted = mapperStatement.getBoundSql(screeningFilters)
+            val paging = if (statement == "selectScreeningPage") listOf("pageRequest.pageSize", "pageRequest.offset") else emptyList()
+            assertEquals(listOf("movieId", "cinemaId") + paging, unrestricted.parameterMappings.map { it.property })
+            assertFalse(unrestricted.sql.contains("s.screening_status = 'SCHEDULED'"))
+            assertFalse(unrestricted.sql.contains("s.ends_at >"))
+
+            val defaultListing = mapperStatement.getBoundSql(screeningFilters + ("endsAfter" to LocalDate.of(2030, 1, 1).atStartOfDay()))
+            assertEquals(listOf("movieId", "cinemaId", "endsAfter") + paging, defaultListing.parameterMappings.map { it.property })
+            assertTrue(defaultListing.sql.contains("s.ends_at >"))
+
+            val dated = mapperStatement.getBoundSql(screeningFilters + mapOf(
+                "startsAtFromInclusive" to LocalDate.of(2030, 1, 1).atStartOfDay(),
+                "startsAtToExclusive" to LocalDate.of(2030, 1, 2).atStartOfDay(),
+                "includeCancelled" to false
+            ))
+            assertEquals(listOf("startsAtFromInclusive", "startsAtToExclusive", "movieId", "cinemaId") + paging,
+                dated.parameterMappings.map { it.property })
+            assertTrue(dated.sql.contains("s.screening_status = 'SCHEDULED'"))
         }
         val auditParameters=mapOf(
             "actorUserId" to null, "actionType" to "MOVIE_SAVE", "targetType" to "MOVIE", "targetId" to 1L,

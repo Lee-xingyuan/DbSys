@@ -1,5 +1,5 @@
 import {get,write} from "./api.js";
-import {el,box,button,link,backLink,badge,emptyState,form,pager,table,states,orderStates,session,login,url,go,day,time,period,serverClock,refresh,notice} from "./ui.js";
+import {el,box,button,link,backLink,badge,emptyState,form,queryForm,pager,table,states,orderStates,session,login,url,go,day,time,period,serverClock,refresh,notice} from "./ui.js";
 
 function pendingKey(action,id) { return ["cinema",session.user.userId,action,id].join("."); }
 function pending(key) { return JSON.parse(sessionStorage.getItem(key) || "null"); }
@@ -28,7 +28,7 @@ export async function seats(view,q,id) {
   const back=url("movie/"+movieId,filters);
   const [map,shows]=await Promise.all([
     get("/screenings/"+id+"/seats"),
-    get("/movies/"+q.movieId+"/screenings",{date:q.date || day(),cinemaId:q.cinemaId,page:q.page || 1,pageSize:10})
+    get("/movies/"+q.movieId+"/screenings",{date:q.date || day(),cinemaId:q.cinemaId,includeEnded:q.includeEnded,page:q.page || 1,pageSize:10})
   ]);
   const show=shows.items.find(s=>String(s.screeningId)===id);
   if (!show || show.revision!==map.revision) {
@@ -62,7 +62,11 @@ export async function seats(view,q,id) {
   },{once:true});
   const groups=new Map();
   const seatNumbers = [...new Set(map.seats.map(seat=>seat.seatNumber))].sort((a,b)=>a-b);
-  const columns = new Map(seatNumbers.map((number,index)=>[number,index+2]));
+  const lastRow = Math.max(0,...map.seats.map(seat=>seat.rowNumber));
+  const lastSeat = seatNumbers.at(-1) || 0;
+  // 保留布局中的过道，编号跨度过大的历史布局仍按实际座位紧凑显示。
+  const preserveGaps = lastRow*lastSeat <= 1000;
+  const columns = new Map(seatNumbers.map((number,index)=>[number,preserveGaps ? number+1 : index+2]));
   const priceInCents = Math.round(Number(map.ticketPrice)*100);
   const amount = count => (priceInCents*count/100).toFixed(2);
   function draw() {
@@ -74,7 +78,8 @@ export async function seats(view,q,id) {
   for (const seat of map.seats) {
     if (!groups.has(seat.rowNumber)) {
       const row = box("seat-row",el("strong",seat.rowNumber+" 排"));
-      row.style.setProperty("--seat-columns",seatNumbers.length);
+      row.style.setProperty("--seat-columns",preserveGaps ? lastSeat : seatNumbers.length);
+      if (preserveGaps) row.style.gridRow = seat.rowNumber;
       groups.set(seat.rowNumber,row);
     }
     const b=el("button",seat.seatNumber);
@@ -101,7 +106,7 @@ export async function seats(view,q,id) {
     };
     paint(); groups.get(seat.rowNumber).append(b);
   }
-  grid.append(groups.size ? box("seat-rows",[...groups.values()]) : emptyState("暂无座位"));
+  grid.append(groups.size ? box("seat-rows booking-seat-rows",[...groups.values()]) : emptyState("暂无座位"));
   const legend = box("seat-legend",Object.entries(seatStates).map(([state,label])=>{
     const swatch = el("span");
     swatch.className = "seat-swatch";
@@ -143,8 +148,8 @@ export async function seats(view,q,id) {
 }
 export async function orders(view,q) {
   const result=await get("/orders",{status:q.status,page:q.page || 1,pageSize:10});
-  view.append(el("h1","我的订单"),form([{name:"status",title:"订单状态",optional:true,value:q.status || "",options:[["","全部状态"],...orderStates]}],
-    "筛选",v=>go("orders",v),"filters"));
+  view.append(el("h1","我的订单"),queryForm([{name:"status",title:"订单状态",optional:true,value:q.status || "",options:[["","全部状态"],...orderStates]}],
+    v=>go("orders",v)));
   view.append(orderTable(result),pager(result));
 }
 export function orderTable(result,admin=false) {
@@ -177,12 +182,15 @@ export async function order(view,q,id,admin=false) {
   if (previous) view.append(button("用原请求核对上次模拟支付",()=>pay(previous.simulationResult)));
   if (o.status==="PENDING") {
     const countdown=el("p"), terms=el("p"), payControls=box("actions");
-    if (!previous) payControls.append(button("模拟支付成功",()=>pay("SUCCESS")),button("模拟支付失败",()=>pay("FAILURE"),"button-secondary"));
-    payControls.append(button("取消订单",async()=>{
+    if (!previous) payControls.append(
+      button("使用 ¥"+o.totalAmount+" 模拟支付",()=>pay("SUCCESS")),
+      button("模拟支付失败",()=>pay("FAILURE"),"button-secondary"));
+    const cancel=button("取消订单",async()=>{
       if (confirm("取消整单并释放 "+name+"？")) { await write(path+"/cancel"); refresh(); }
-    },"button-secondary"));
-    // 一次仅允许一个交易操作，包含同栏中的其他按钮。
-    view.append(box("panel",el("h2","模拟支付"),countdown,terms,payControls));
+    },"button-secondary");
+    view.append(box("panel",el("h2","模拟支付"),
+      box("booking-total payment-amount",el("span","本单可用模拟金额"),el("strong","¥"+o.totalAmount)),
+      el("p","系统按订单金额提供模拟款，无需充值。"),countdown,terms,payControls,cancel));
     const tick=()=>{
       const left=Math.max(0,Math.ceil((Date.parse(o.expiresAt)-now())/1000));
       countdown.textContent=left ? "剩余支付时间 "+Math.floor(left/60)+" 分 "+left%60+" 秒" : "支付期限已到，请刷新核对订单状态。";

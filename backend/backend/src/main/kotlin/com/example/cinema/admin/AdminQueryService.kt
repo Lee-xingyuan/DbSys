@@ -53,7 +53,7 @@ class AdminQueryService(
         pageRequest: PageRequest
     ): PageResponse<AuditResponse> {
         val allowed=setOf("MOVIE_SAVE","MOVIE_LISTING","CINEMA_SAVE","HALL_SAVE","CINEMA_DEACTIVATE","HALL_DEACTIVATE","SEAT_LAYOUT",
-            "SCREENING_CREATE","SCREENING_UPDATE","SCREENING_CANCEL","REVIEW_VISIBILITY","SIMULATED_PAYMENT","REFUND")
+            "SCREENING_CREATE","SCREENING_UPDATE","SCREENING_CANCEL","REVIEW_VISIBILITY","REVIEW_DELETE","SIMULATED_PAYMENT","REFUND")
 
         if(actionType!=null && actionType !in allowed)
             badRequest("INVALID_ACTION","未知审计操作")

@@ -142,4 +142,21 @@ class ReviewService(
         )
         return checkNotNull(reviewMapper.selectReviewViewById(reviewId)).toResponse()
     }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    fun deleteReview(actorUserId: Long, reviewId: Long, reason: String, requestId: String) {
+        val actionReason = trimAndValidateText(reason, 255)
+        val review = reviewMapper.selectReviewByIdForUpdate(reviewId) ?: notFound("评论不存在")
+        checkSingleRowAffected(reviewMapper.deleteReviewById(reviewId))
+        audit.recordAuditLog(
+            actorUserId = actorUserId,
+            actionType = "REVIEW_DELETE",
+            targetType = "REVIEW",
+            targetId = reviewId,
+            occurredAt = getCurrentBusinessTime(clock),
+            requestId = requestId,
+            changeSummary = "删除评论（影片 #${review.movieId}）",
+            actionReason = actionReason
+        )
+    }
 }

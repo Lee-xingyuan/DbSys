@@ -88,6 +88,67 @@ async function run(node,action) {
     }
   }
 }
+function dateControl(form,field,title) {
+  const picker = el("input");
+  picker.type = "date";
+  picker.className = "date-picker-native";
+  picker.tabIndex = -1;
+  picker.setAttribute("aria-label","选择"+title);
+  picker.setAttribute("aria-hidden","true");
+  for (const constraint of ["min","max","step"]) {
+    if (field.hasAttribute(constraint)) picker[constraint] = field[constraint];
+  }
+  const trigger = el("button");
+  trigger.type = "button";
+  trigger.className = "date-picker-trigger";
+  trigger.title = "打开日历";
+  trigger.setAttribute("aria-label","打开日历，选择"+title);
+  picker.value = field.value;
+  field.type = "text";
+  field.placeholder = "yyyy mm dd";
+  field.autocomplete = "off";
+  field.className = "date-input";
+  const displayDate = () => { field.value = picker.value.replaceAll("-"," "); };
+  displayDate();
+
+  function syncDate() {
+    const parts = field.value.trim().match(/^(\d{4})[ /-]+(\d{1,2})[ /-]+(\d{1,2})$/);
+    picker.value = parts ? [parts[1],parts[2].padStart(2,"0"),parts[3].padStart(2,"0")].join("-") : "";
+    field.setCustomValidity(field.value && (!picker.value || !picker.validity.valid)
+      ? "请输入有效日期，格式为 yyyy mm dd。" : "");
+  }
+
+  field.addEventListener("input",syncDate);
+  field.addEventListener("blur",() => {
+    syncDate();
+    if (field.validity.valid) displayDate();
+  });
+  picker.addEventListener("change",() => {
+    displayDate();
+    syncDate();
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+    if (picker.classList.contains("date-picker-fallback")) {
+      picker.classList.remove("date-picker-fallback");
+      field.focus();
+      picker.setAttribute("aria-hidden","true");
+    }
+  });
+  trigger.onclick = () => {
+    syncDate();
+    if (typeof picker.showPicker === "function") picker.showPicker();
+    else {
+      picker.classList.add("date-picker-fallback");
+      picker.removeAttribute("aria-hidden");
+      picker.focus();
+    }
+  };
+  form.addEventListener("formdata",event => {
+    syncDate();
+    event.formData.set(field.name,picker.value);
+  });
+  return box("date-control",el("label",title,field),picker,trigger);
+}
+
 // spec 的 options 是 [值, 显示名] 数组；其余约束使用 HTML 原生属性。
 export function form(specs,label,submit,cls = "") {
   const f = el("form");
@@ -99,8 +160,15 @@ export function form(specs,label,submit,cls = "") {
     for (const [val,caption] of options || []) field.add(new Option(caption,val));
     Object.assign(field,{name, required:!optional},attrs);
     if (type !== "file") field.value = value;
-    f.append(el("label",title,field));
+    if (type === "checkbox") {
+      const label = el("label",field,title);
+      label.className = "checkbox-field";
+      f.append(label);
+    } else {
+      f.append(type === "date" ? dateControl(f,field,title) : el("label",title,field));
+    }
   }
+  if (!label) return f;
   const send = el("button",label);
   send.type = "submit";
   f.append(send);
@@ -110,6 +178,40 @@ export function form(specs,label,submit,cls = "") {
     run(send,() => submit(data));
   };
   return f;
+}
+export function queryForm(specs,apply,cls="filters") {
+  const f = form(specs,null,null,cls);
+  let timer;
+  function query() {
+    clearTimeout(timer);
+    delete f.dataset.filterPending;
+    if (!f.isConnected) return;
+    if (!f.checkValidity()) {
+      notice(f.querySelector("input:invalid,select:invalid")?.validationMessage);
+      return;
+    }
+    notice();
+    try { apply(Object.fromEntries(new FormData(f))); } catch (error) { handle(error); }
+  }
+  function schedule(event) {
+    if (!event.target.name || !["text","search","number"].includes(event.target.type)) return;
+    clearTimeout(timer);
+    f.dataset.filterPending = "";
+    if (!event.isComposing) timer = setTimeout(query,350);
+  }
+  f.addEventListener("input",schedule);
+  f.addEventListener("compositionend",schedule);
+  f.addEventListener("change",event => {
+    if (event.target.matches("select,input[type=checkbox]")) query();
+  });
+  f.onsubmit = event => {
+    event.preventDefault();
+    query();
+  };
+  return f;
+}
+export function endedScreeningsFilter(value) {
+  return {name:"includeEnded",title:"显示已散场",type:"checkbox",value:"true",checked:value==="true",optional:true};
 }
 export function fold(title, ...children) { return el("details",el("summary",title),...children); }
 export function pager(result,key="page") {
@@ -150,33 +252,5 @@ export function period(start,end) {
 export function serverClock(serverTime) {
   const base = Date.parse(serverTime), tick = performance.now();
   return () => base + performance.now() - tick;
-}
-export function poster(movie, wide = false) {
-  const frame = box(wide ? "poster poster-wide" : "poster",el("span",movie.title));
-  if (!movie.posterUrl) return frame;
-  try {
-    const imageUrl = new URL(movie.posterUrl,location.origin);
-    if (!["http:","https:"].includes(imageUrl.protocol)) return frame;
-    const img = el("img");
-    img.alt = wide ? "" : movie.title+" 海报";
-    img.decoding = "async";
-    img.loading = wide ? "lazy" : "eager";
-    img.onload = () => {
-      frame.classList.toggle("poster-contain", img.naturalWidth < img.naturalHeight);
-      frame.classList.add("poster-loaded");
-      if (wide) frame.replaceChildren(img);
-      else {
-        // 详情保留原图的比例和访问入口。
-        const original = el("a", img);
-        original.href = imageUrl.href;
-        original.target = "_blank";
-        original.rel = "noopener";
-        frame.replaceChildren(original);
-      }
-    };
-    frame.append(img);
-    img.src = imageUrl.href;
-  } catch { /* 保留片名占位图 */ }
-  return frame;
 }
 export function prose(text) { const p=el("p",text); p.className="prose"; return p; }

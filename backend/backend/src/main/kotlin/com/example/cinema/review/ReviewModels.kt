@@ -21,6 +21,8 @@ data class ReviewInput(val rating: Int,val body: String)
 
 data class VisibilityInput(val visible: Boolean,val reason: String)
 
+data class ReviewDeletionInput(val reason: String)
+
 data class ReviewResponse(val reviewId: Long,
                           val movieId: Long,
                           val authorName: String,

@@ -19,8 +19,9 @@ class ScreeningController(private val screeningService: ScreeningService
         @RequestParam(required=false) cinemaId: Long?,
         @RequestParam(name = "date") screeningDate: LocalDate,
         @RequestParam(defaultValue="1") page: Int,
-        @RequestParam(defaultValue="20") pageSize: Int
-    )=screeningService.listScreenings(movieId,cinemaId,screeningDate,false,PageRequest(page,pageSize))
+        @RequestParam(defaultValue="20") pageSize: Int,
+        @RequestParam(defaultValue="false") includeEnded: Boolean
+    )=screeningService.listScreenings(movieId,cinemaId,screeningDate,false,PageRequest(page,pageSize),includeEnded)
 
     @GetMapping("/api/screenings/{id}/seats")
     fun getScreeningSeatMap(
@@ -32,12 +33,13 @@ class ScreeningController(private val screeningService: ScreeningService
         @AuthenticationPrincipal principal: CinemaPrincipal,
         @RequestParam(required=false) movieId : Long?,
         @RequestParam(required=false) cinemaId: Long?,
-        @RequestParam(name = "date") screeningDate: LocalDate,
+        @RequestParam(name = "date", required = false) screeningDate: LocalDate?,
         @RequestParam(defaultValue="1") page: Int,
-        @RequestParam(defaultValue="20") pageSize: Int
+        @RequestParam(defaultValue="20") pageSize: Int,
+        @RequestParam(defaultValue="false") includeEnded: Boolean
     ): PageResponse<ScreeningResponse> {
         requireAdminUserId(principal)
-        return screeningService.listScreenings(movieId,cinemaId,screeningDate,true,PageRequest(page,pageSize))
+        return screeningService.listScreenings(movieId,cinemaId,screeningDate,true,PageRequest(page,pageSize),includeEnded)
     }
 
     @GetMapping("/api/admin/screenings/{id}")
